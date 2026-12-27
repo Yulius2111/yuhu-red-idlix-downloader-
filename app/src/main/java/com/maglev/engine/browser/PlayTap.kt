@@ -49,6 +49,35 @@ object PlayTap {
     e.preventDefault(); e.stopPropagation();
     MaglevPlayTap.postMessage(JSON.stringify({tap: true, url: a.href, title: '', logo: '', back: '', thumb: ''}));
   }, true);
+  // menu tahan di Stremio: tambah "Share" di bawah "Copy magnet link"
+  var copyText = /^copy magnet link$/i;
+  function addShare(){
+    if (!document.body) return;
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n, hits = [];
+    while ((n = w.nextNode())) if (copyText.test(n.nodeValue.trim())) hits.push(n);
+    hits.forEach(function(t){
+      var item = t.parentElement;
+      while (item.parentElement && copyText.test(item.parentElement.textContent.trim())) item = item.parentElement;
+      var next = item.nextElementSibling;
+      if (next && next.hasAttribute('data-yr-share')) return;
+      var share = item.cloneNode(true);
+      share.setAttribute('data-yr-share', '');
+      var s = document.createTreeWalker(share, NodeFilter.SHOW_TEXT), x;
+      while ((x = s.nextNode())) if (copyText.test(x.nodeValue.trim())) x.nodeValue = 'Share';
+      share.addEventListener('click', function(e){
+        e.preventDefault(); e.stopPropagation();
+        if (!e.isTrusted) return;
+        item.click();   // Stremio menyalin magnet, aplikasi membacanya dari clipboard
+        MaglevPlayTap.postMessage(JSON.stringify({tap: true, url: 'yr-share:', title: '', logo: '', back: '', thumb: ''}));
+      });
+      item.parentNode.insertBefore(share, item.nextSibling);
+    });
+  }
+  var pending = 0;
+  new MutationObserver(function(){
+    if (pending) return;
+    pending = setTimeout(function(){ pending = 0; addShare(); }, 100);
+  }).observe(document, {subtree: true, childList: true});
   var last = '', timer = 0;
   new MutationObserver(function(){
     if (auto.test(location.search)) start(location.href, location.pathname);

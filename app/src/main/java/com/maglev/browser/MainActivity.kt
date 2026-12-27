@@ -125,6 +125,27 @@ class MainActivity : Activity() {
         else Toast.makeText(this, "Link magnet tidak bisa dibaca", Toast.LENGTH_LONG).show()
     }
 
+    /** Kirim magnet yang baru disalin ke aplikasi Maglev; kalau tidak ketemu, tampilkan pilihan aplikasi. */
+    private fun shareToMaglev() {
+        val clip = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val magnet = clip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (!magnet.startsWith("magnet:")) {
+            Toast.makeText(this, "Magnet tidak terbaca, coba lagi", Toast.LENGTH_LONG).show()
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(magnet))
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, magnet)
+        for (i in listOf(view, send)) {
+            val app = packageManager.queryIntentActivities(i, 0).firstOrNull {
+                it.activityInfo.packageName != packageName &&
+                    it.loadLabel(packageManager).toString().contains("maglev", ignoreCase = true)
+            } ?: continue
+            startActivity(Intent(i).setClassName(app.activityInfo.packageName, app.activityInfo.name))
+            return
+        }
+        startActivity(Intent.createChooser(send, "Share magnet"))
+    }
+
     private var webtorTry = 0
 
     private val onWebtor get() = Uri.parse(curUrl).host.orEmpty().let { it == "webtor.io" || it.endsWith(".webtor.io") }
@@ -222,7 +243,8 @@ class MainActivity : Activity() {
         browser.onMagnetLink = { u -> if (!onWebtor) TorrentLink.parse(u)?.let { playTorrent(it) } }
         browser.onPlayTap = { t, l, b, tap, u, th ->
             val torrent = if (tap) TorrentLink.parse(u) else null
-            if (onWebtor) Unit   // di webtor, player web dibiarkan jalan sendiri
+            if (u == "yr-share:") window.decorView.postDelayed({ shareToMaglev() }, 400)
+            else if (onWebtor) Unit   // di webtor, player web dibiarkan jalan sendiri
             else if (torrent != null) playTorrent(torrent)
             else if (tap && (u.startsWith("magnet:") || "#/player/" in u)) Unit   // trailer dan link biasa: biarkan web
             else if (tap) awaitLink(t, l, b, u, th)

@@ -7,6 +7,16 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="magnet" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
     <application android:label="Yuhuu Idlix" android:icon="@drawable/cherry" android:usesCleartextTraffic="true"
         android:theme="@style/Kw">
         <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape"
