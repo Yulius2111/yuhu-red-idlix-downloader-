@@ -34,7 +34,7 @@ object WebtorPick {
     var now = new URL(location.href).searchParams.get('file');
     if (now !== st.file && Date.now() - st.at < 6000) return 'tunggu';
   }
-  if (Date.now() - st.at < 2000) return 'tunggu';
+  if (Date.now() - st.at < 800) return 'tunggu';
   var button = document.querySelector('form.stream button[type=submit]');
   if (!button) return 'tunggu';
   button.click();
