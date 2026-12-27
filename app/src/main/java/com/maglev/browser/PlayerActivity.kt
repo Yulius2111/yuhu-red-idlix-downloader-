@@ -22,7 +22,6 @@ import com.maglev.hls.Variant
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -135,15 +134,6 @@ class PlayerActivity : Activity() {
             topMargin = dp(16); rightMargin = dp(24)
         })
         val swipe = SwipeControls(this, root)
-        val magnet = intent.getStringExtra("magnet")
-        val imdb = intent.getStringExtra("imdb").orEmpty()
-        if (magnet != null) {
-            val art = "https://images.metahub.space"
-            Art.load(intent.getStringExtra("release").orEmpty(),
-                if (imdb.isEmpty()) "" else "$art/logo/medium/$imdb/img",
-                if (imdb.isEmpty()) "" else "$art/background/medium/$imdb/img")
-            Art.begin(this, torrent = true)
-        }
         val splash = if (intent.getBooleanExtra("art", false)) LoadingSplash(this) else null
         splash?.let { root.addView(it, FrameLayout.LayoutParams(-1, -1)); this.splash = it }
         setContentView(root)
@@ -168,7 +158,6 @@ class PlayerActivity : Activity() {
         view.setShowPreviousButton(false); view.setShowNextButton(false)
         view.hideController()
 
-        if (magnet != null) { startTorrent(magnet, imdb, root); return }
         url = intent.getStringExtra("url") ?: return finish()
         title = intent.getStringExtra("title").orEmpty()
         season = intent.getIntExtra("season", -1).takeIf { it >= 0 }
@@ -198,56 +187,6 @@ class PlayerActivity : Activity() {
         autoSubtitle()
     }
 
-    private var isTorrent = false
-    @Volatile private var readAt = 0L
-    private val readBytes = java.util.concurrent.atomic.AtomicLong()
-    private var status: TextView? = null
-
-    /** Jalankan mesin torrent, tampilkan jumlah peer di bawah loading, lalu putar dari server lokal. */
-    private fun startTorrent(magnet: String, imdb: String, root: FrameLayout) {
-        isTorrent = true
-        val kind = intent.getStringExtra("type").orEmpty()
-        season = intent.getIntExtra("season", -1).takeIf { it >= 0 }
-        episode = intent.getIntExtra("episode", -1).takeIf { it >= 0 }
-        val info = TextView(this).apply {
-            setTextColor(0xCCFFFFFF.toInt()); textSize = 13f; gravity = Gravity.CENTER
-            text = "Mencari peer..."
-        }
-        status = info
-        root.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(28) })
-        scope.launch {
-            while (isActive && status != null) {
-                delay(1000)
-                TorrentEngine.status()?.let {
-                    val p = player
-                    info.text = if (p == null) it else
-                        "$it\ndibaca ${readBytes.get() shr 10} KB  •  posisi ${readAt shr 20} MB  •  status ${p.playbackState}  •  buffer ${p.totalBufferedDuration / 1000} dtk"
-                }
-            }
-        }
-        // judul dan tahun untuk subtitle
-        scope.launch {
-            val meta = withContext(Dispatchers.IO) { TorrentLink.meta(kind, imdb) }
-            if (meta != null) { title = meta.first; year = meta.second }
-            autoSubtitle()
-        }
-        scope.launch {
-            val r = TorrentEngine.start(this@PlayerActivity, magnet, intent.getIntExtra("fileIdx", -1))
-            if (r.url == null) { status = null; info.text = r.error; hideSplash(); toast("Torrent gagal: ${r.error}"); return@launch }
-            url = r.url
-            val http = DefaultHttpDataSource.Factory()
-                .setDefaultRequestProperties(mapOf("Authorization" to r.authorization))
-                .setConnectTimeoutMs(30_000).setReadTimeoutMs(60_000)
-                .setTransferListener(object : androidx.media3.datasource.TransferListener {
-                    override fun onTransferInitializing(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean) {}
-                    override fun onTransferStart(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean) { readAt = d.position }
-                    override fun onBytesTransferred(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean, bytes: Int) { readBytes.addAndGet(bytes.toLong()) }
-                    override fun onTransferEnd(s: androidx.media3.datasource.DataSource, d: androidx.media3.datasource.DataSpec, n: Boolean) {}
-                })
-            attach(DefaultMediaSourceFactory(DefaultDataSource.Factory(this@PlayerActivity, http)))
-        }
-    }
-
     private fun attach(sources: DefaultMediaSourceFactory) {
             val p = ExoPlayer.Builder(this, DefaultRenderersFactory(this)
                     // audio pakai FFmpeg dulu; decoder bawaan HP dicoba lagi kalau yang utama gagal
@@ -272,7 +211,6 @@ class PlayerActivity : Activity() {
                 }
 
                 private fun reveal() {
-                    status?.let { s -> (s.parent as? FrameLayout)?.removeView(s); status = null }
                     if (this@PlayerActivity.splash != null) { Art.played(); hideSplash(true) }
                 }
 
@@ -312,7 +250,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildItem(): MediaItem = MediaItem.Builder().setUri(url)
-        .setMimeType(if (isTorrent) null else MimeTypes.APPLICATION_M3U8)   // torrent: format dibaca dari isi file
+        .setMimeType(MimeTypes.APPLICATION_M3U8)
         .setSubtitleConfigurations(listOfNotNull(chosen) + pageSubs).build()
 
     /** Cari subtitle English di Stremio, pasang otomatis, dan kasih tahu lewat toast. */
@@ -424,7 +362,6 @@ class PlayerActivity : Activity() {
         taps.cancel()
         picker?.dismiss()
         player?.release()
-        if (isTorrent) TorrentEngine.stop()
         super.onDestroy()
     }
 }

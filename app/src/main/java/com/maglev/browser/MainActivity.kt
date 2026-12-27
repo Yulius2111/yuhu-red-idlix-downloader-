@@ -125,25 +125,49 @@ class MainActivity : Activity() {
         else Toast.makeText(this, "Link magnet tidak bisa dibaca", Toast.LENGTH_LONG).show()
     }
 
-    /** Magnet terdeteksi: playerku langsung dibuka, mesin torrent jalan di sana. */
+    private var webtorTry = 0
+
+    private val onWebtor get() = Uri.parse(curUrl).host.orEmpty().let { it == "webtor.io" || it.endsWith(".webtor.io") }
+
+    /** Magnet terdeteksi: buka webtor.io, isi kolomnya, lalu kirim (sama dengan menekan Enter). */
     private fun playTorrent(t: TorrentLink) {
         val now = System.currentTimeMillis()
         if (now - torrentAt < 1500) return
         torrentAt = now
-        browser.setMuted(true)
-        browser.holdMedia()
+        closeSplash()
+        browser.setMuted(false)
+        val mine = ++webtorTry
         if (t.fromStremio) browser.goBack()   // halaman Stremio kembali ke daftar stream
-        startActivity(Intent(this, PlayerActivity::class.java)
-            .putExtra("art", true)
-            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
-            .putExtra("magnet", t.magnet)
-            .putExtra("fileIdx", t.fileIdx)
-            .putExtra("release", t.name)
-            .putExtra("imdb", t.imdb)
-            .putExtra("type", t.type)
-            .putExtra("season", t.season)
-            .putExtra("episode", t.episode))
-        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+        window.decorView.postDelayed({
+            if (mine != webtorTry) return@postDelayed
+            browser.loadTyped("https://webtor.io/")
+            sendToWebtor(t.magnet, mine, 60)
+        }, if (t.fromStremio) 500L else 0L)
+    }
+
+    /** Coba tiap 0,5 detik sampai form webtor siap (halaman dan skripnya selesai dimuat). */
+    private fun sendToWebtor(magnet: String, mine: Int, left: Int) {
+        if (mine != webtorTry || isDestroyed) return
+        if (left == 0) {
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("magnet", magnet))
+            Toast.makeText(this, "Webtor belum siap. Magnet sudah disalin, tempel manual.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val js = """(function(m){
+            if (location.hostname !== 'webtor.io' || location.pathname !== '/' || document.readyState !== 'complete') return 'tunggu';
+            var i = document.querySelector('input[type=text][name=resource]');
+            if (!i || !i.form) return 'tunggu';
+            if (!window.__yrAt) { window.__yrAt = Date.now(); return 'tunggu'; }
+            if (Date.now() - window.__yrAt < 1200) return 'tunggu';
+            i.value = m;
+            i.dispatchEvent(new Event('input', {bubbles: true}));
+            i.form.requestSubmit();
+            return 'ok';
+        })(${org.json.JSONObject.quote(magnet)})"""
+        browser.eval(js) { r ->
+            if (r?.trim('"') != "ok") window.decorView.postDelayed({ sendToWebtor(magnet, mine, left - 1) }, 500)
+        }
     }
 
     private fun closeSplash() {
@@ -195,10 +219,11 @@ class MainActivity : Activity() {
         window.decorView.post { browser.setNetLog(true) }
         browser.orientation = LinearLayout.VERTICAL
         fullscreen()
-        browser.onMagnetLink = { u -> TorrentLink.parse(u)?.let { playTorrent(it) } }
+        browser.onMagnetLink = { u -> if (!onWebtor) TorrentLink.parse(u)?.let { playTorrent(it) } }
         browser.onPlayTap = { t, l, b, tap, u, th ->
             val torrent = if (tap) TorrentLink.parse(u) else null
-            if (torrent != null) playTorrent(torrent)
+            if (onWebtor) Unit   // di webtor, player web dibiarkan jalan sendiri
+            else if (torrent != null) playTorrent(torrent)
             else if (tap && (u.startsWith("magnet:") || "#/player/" in u)) Unit   // trailer dan link biasa: biarkan web
             else if (tap) awaitLink(t, l, b, u, th)
             else if (prefs.getBoolean("autoplay", false)) {

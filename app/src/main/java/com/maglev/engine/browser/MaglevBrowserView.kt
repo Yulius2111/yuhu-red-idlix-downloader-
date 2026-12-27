@@ -383,6 +383,11 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
 
     // region Props and commands (called on the main thread)
 
+    /** Jalankan skrip di halaman yang sedang tampil. */
+    fun eval(js: String, done: (String?) -> Unit) {
+        if (!destroyed) webView.evaluateJavascript(js) { done(it) }
+    }
+
     fun setUrl(url: String) {
         if (url == requestedUrl) return
         requestedUrl = url
