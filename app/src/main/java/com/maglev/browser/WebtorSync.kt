@@ -8,6 +8,10 @@ object WebtorSync {
     fun start(eval: (String) -> Unit) { run = eval }
     fun stop() { run = null }
 
+    fun pause() {
+        run?.invoke("document.querySelectorAll('video').forEach(function(v){v.muted = true; v.pause()})")
+    }
+
     fun follow(seconds: Long, playing: Boolean) {
         run?.invoke("""(function(t, play){
             var v = document.querySelector('video.player') || document.querySelector('video');

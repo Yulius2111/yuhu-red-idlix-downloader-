@@ -516,7 +516,16 @@ class MainActivity : Activity() {
                     source.setMuted(true)
                     WebtorSync.start { js -> source.eval(js) {} }
                 }
+                // durasi film penuh ada di elemen video Webtor; playlist sesi hanya berisi bagian yang sudah diproses
+                var durationMs = 0L
+                if (SessionSeek.isSession(item.url)) {
+                    val answer = kotlinx.coroutines.CompletableDeferred<String?>()
+                    source.eval("(function(){var v=document.querySelector('video[data-duration]');return v?v.getAttribute('data-duration'):''})()") { answer.complete(it) }
+                    val text = kotlinx.coroutines.withTimeoutOrNull(2000) { answer.await() }
+                    durationMs = text?.trim('"')?.toDoubleOrNull()?.let { (it * 1000).toLong() } ?: 0L
+                }
                 startActivity(Intent(this@MainActivity, PlayerActivity::class.java)
+                    .putExtra("durationMs", durationMs)
                     .putExtra("art", chosen != null)
                     .addFlags(if (chosen != null) Intent.FLAG_ACTIVITY_NO_ANIMATION else 0)
                     .putExtra("url", item.url)

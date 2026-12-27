@@ -16,6 +16,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import com.maglev.hls.Variant
@@ -87,6 +88,17 @@ class PlayerActivity : Activity() {
     private var pageSubs: List<MediaItem.SubtitleConfiguration> = emptyList()
     private var chosen: MediaItem.SubtitleConfiguration? = null
     private var picker: AlertDialog? = null
+    private var subFile: File? = null                  // subtitle pilihan, waktunya masih waktu film
+
+    // sesi Webtor: waktu film = offsetMs + posisi player
+    private var session = false
+    private var offsetMs = 0L
+    private var fullBar: FullSeekBar? = null
+    private var client: okhttp3.OkHttpClient? = null
+    private var reqHeaders: Map<String, String> = emptyMap()
+    private var seeking: Job? = null
+    private var seekTarget = 0L
+    private var pending: Long? = null                  // posisi tujuan yang menunggu playlist cukup panjang
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun toast(s: String, long: Boolean = true) =
@@ -143,6 +155,7 @@ class PlayerActivity : Activity() {
         view.findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.visibility = View.GONE
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             overlay.setControls(v == View.VISIBLE)
+            fullBar?.show(v == View.VISIBLE)
         })
         setFill(settings.fill)
         settings.applyStyle()
@@ -159,7 +172,25 @@ class PlayerActivity : Activity() {
         view.hideController()
 
         url = intent.getStringExtra("url") ?: return finish()
-        if (intent.getBooleanExtra("webtor", false)) scope.launch {
+        session = SessionSeek.isSession(url)
+        val duration = intent.getLongExtra("durationMs", 0L)
+        if (session && duration > 0) {
+            // bar bawaan disembunyikan: ia hanya tahu bagian yang sudah diproses server
+            listOf(androidx.media3.ui.R.id.exo_progress, androidx.media3.ui.R.id.exo_position,
+                androidx.media3.ui.R.id.exo_duration).forEach { view.findViewById<View>(it)?.alpha = 0f }
+            fullBar = FullSeekBar(this, root, duration) { seekMovie(it) }
+            scope.launch {
+                while (isActive) {
+                    delay(500)
+                    val p = player ?: continue
+                    if (seeking?.isActive == true || pending != null) fullBar?.update(seekTarget, seekTarget)
+                    else fullBar?.update(offsetMs + p.currentPosition, offsetMs + p.bufferedPosition)
+                }
+            }
+        }
+        // player web Webtor cukup dijeda untuk sesi: kalau ikut digeser, ia bisa mengganggu sesi yang sama
+        if (session) WebtorSync.pause()
+        else if (intent.getBooleanExtra("webtor", false)) scope.launch {
             while (isActive) {
                 delay(5_000)
                 player?.let { WebtorSync.follow(it.currentPosition / 1000, it.playWhenReady) }
@@ -171,6 +202,7 @@ class PlayerActivity : Activity() {
         year = intent.getIntExtra("year", -1).takeIf { it > 0 }
         @Suppress("UNCHECKED_CAST")
         val headers = intent.getSerializableExtra("headers") as? HashMap<String, String> ?: HashMap()
+        reqHeaders = headers
         pageSubs = intent.getStringArrayListExtra("subs").orEmpty().mapNotNull { s ->
             val path = Uri.parse(s).path.orEmpty().lowercase()
             val mime = when {
@@ -182,6 +214,11 @@ class PlayerActivity : Activity() {
         }
         val hls = HlsDownloadManager.get(this)
         scope.launch {
+            client = hls.client
+            if (session) offsetMs = withContext(Dispatchers.IO) {
+                runCatching { SessionSeek.offset(hls.client, url, headers) }.getOrNull()
+            } ?: 0L
+            subFile?.let { setSubtitle(it) }   // kalau subtitle datang lebih dulu dari offset
             variants = hls.preparePlayback(url, headers)
             // default 720p; kalau tidak ada 1080p; selain itu yang terdekat ke 720p
             val ada = heights()
@@ -229,6 +266,11 @@ class PlayerActivity : Activity() {
                     toast("Gagal memutar: ${error.errorCodeName}$detail")
                 }
 
+                override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                    val to = pending ?: return
+                    if (p.duration != C.TIME_UNSET && p.duration > to + 2000) { pending = null; p.seekTo(to) }
+                }
+
                 override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
                     jumped = true; lastCue = ""
                 }
@@ -257,7 +299,7 @@ class PlayerActivity : Activity() {
 
     private fun buildItem(): MediaItem = MediaItem.Builder().setUri(url)
         .setMimeType(MimeTypes.APPLICATION_M3U8)
-        .setSubtitleConfigurations(listOfNotNull(chosen) + pageSubs).build()
+        .setSubtitleConfigurations(listOfNotNull(chosen) + if (offsetMs == 0L) pageSubs else emptyList()).build()
 
     /** Cari subtitle English di Stremio, pasang otomatis, dan kasih tahu lewat toast. */
     private fun autoSubtitle() {
@@ -292,19 +334,59 @@ class PlayerActivity : Activity() {
         p.seekTo(to)
     }
 
-    /** Pasang subtitle dari file, lanjut dari posisi sekarang. */
-    private fun applySubtitle(file: File) {
+    private fun setSubtitle(source: File) {
+        subFile = source
+        val file = try { SessionSeek.shift(source, offsetMs) } catch (_: Exception) { source }
         seen.clear()
         fileStarts = try { SubtitleCues.starts(file.readText()) } catch (_: Exception) { emptyList() }
         chosen = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
             .setMimeType(if (file.name.endsWith(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
             .setId("chosen").setLanguage("en").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+    }
+
+    /** Pasang subtitle dari file, lanjut dari posisi sekarang. */
+    private fun applySubtitle(file: File) {
+        setSubtitle(file)
+        if (seeking?.isActive == true) return   // ikut terpasang saat seek selesai
         val p = player ?: return
         val pos = p.currentPosition
         val playing = p.playWhenReady
         p.setMediaItem(buildItem(), pos)
         p.prepare()
         p.playWhenReady = playing
+    }
+
+    /** Lompat ke [target] (waktu film). Di luar bagian yang sudah diproses, server diminta mulai dari sana. */
+    private fun seekMovie(target: Long) {
+        val p = player ?: return
+        val http = client ?: return
+        val local = target - offsetMs
+        val busy = seeking?.isActive == true
+        if (!busy && p.playbackState != Player.STATE_IDLE && local >= 0 &&
+            p.duration != C.TIME_UNSET && local < p.duration - 2000) {
+            pending = null
+            p.seekTo(local)
+            return
+        }
+        seekTarget = target
+        pending = null
+        seeking?.cancel()
+        p.stop()
+        toast("Melompat...", false)
+        seeking = scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SessionSeek.seek(http, url, reqHeaders, target / 1000) }
+            }
+            ensureActive()
+            result.onSuccess { new ->
+                offsetMs = new
+                seen.clear(); fileStarts = emptyList()
+                subFile?.let { setSubtitle(it) }
+                pending = (target - new).coerceAtLeast(0L).takeIf { it > 0 }
+                p.setMediaItem(buildItem(), 0L)
+            }.onFailure { toast("Gagal melompat: ${it.message}") }
+            p.prepare()
+        }
     }
 
     /** Cari manual: ubah judul/season/episode, atau ambil file dari HP. */

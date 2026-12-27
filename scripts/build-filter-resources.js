@@ -68,12 +68,12 @@ const MIME = {
 };
 
 /**
- * Fetches `url`, three tries. A 404 at a pinned commit won't change on a retry, so it is thrown at once with
+ * Fetches `url`, six tries. A 404 at a pinned commit won't change on a retry, so it is thrown at once with
  * `notFound` set; every other failure is thrown after the last try.
  */
 async function get(url, binary) {
   let last;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': 'Maglev build' }, redirect: 'follow', signal: AbortSignal.timeout(60000) });
       if (res.status === 404) throw Object.assign(new Error(`${url}: HTTP 404`), { notFound: true });
@@ -84,7 +84,9 @@ async function get(url, binary) {
     } catch (e) {
       if (e.notFound) throw e;
       last = e;
-      await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      console.log(`  ${url}: ${e.message}, try ${i + 1} of 6`);
+      // GitHub raw answers 503 for a while at times: wait 3, 6, 12, 24, 48 s
+      if (i < 5) await new Promise((r) => setTimeout(r, 3000 * 2 ** i));
     }
   }
   throw new Error(`${url}: ${last && last.message}`);
