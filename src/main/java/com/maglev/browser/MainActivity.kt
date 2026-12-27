@@ -125,25 +125,175 @@ class MainActivity : Activity() {
         else Toast.makeText(this, "Link magnet tidak bisa dibaca", Toast.LENGTH_LONG).show()
     }
 
-    /** Magnet terdeteksi: playerku langsung dibuka, mesin torrent jalan di sana. */
+    /** Kirim magnet yang baru disalin ke aplikasi Maglev; kalau tidak ketemu, tampilkan pilihan aplikasi. */
+    private fun shareToMaglev() {
+        val clip = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val magnet = clip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (!magnet.startsWith("magnet:")) {
+            Toast.makeText(this, "Magnet tidak terbaca, coba lagi", Toast.LENGTH_LONG).show()
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(magnet))
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, magnet)
+        for (i in listOf(view, send)) {
+            val app = packageManager.queryIntentActivities(i, 0).firstOrNull {
+                it.activityInfo.packageName != packageName &&
+                    it.loadLabel(packageManager).toString().contains("maglev", ignoreCase = true)
+            } ?: continue
+            startActivity(Intent(i).setClassName(app.activityInfo.packageName, app.activityInfo.name))
+            return
+        }
+        startActivity(Intent.createChooser(send, "Share magnet"))
+    }
+
+    private lateinit var root: FrameLayout
+    private var webtorTry = 0
+
+    /** WebView khusus Webtor di belakang halaman utama, jadi Stremio tidak pernah ditinggalkan. */
+    private var web: MaglevBrowserView? = null
+    private var webShown = false
+
+    private fun webtorView(): MaglevBrowserView = web ?: MaglevBrowserView(this, AppContext(this)).also { v ->
+        web = v
+        v.orientation = LinearLayout.VERTICAL
+        v.setTabId("webtor")
+        v.setAdBlock(prefs.getBoolean("ads", true))
+        v.setBlockVideo(prefs.getBoolean("mp4", true))
+        v.setPopupPolicy("block")
+        v.setBlockThirdPartyCookies(true)
+        v.setHttpsFirst(true)
+        root.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
+        v.setActive(true)
+        v.applyProps()
+        v.post { v.setNetLog(true) }
+    }
+
+    private fun showWebtor(show: Boolean) {
+        val v = web ?: return
+        if (show == webShown) return
+        webShown = show
+        if (show) v.bringToFront() else { root.removeView(v); root.addView(v, 0) }
+        v.setMuted(!show)
+    }
+
+    private fun pauseWebtor() {
+        web?.eval("document.querySelectorAll('video').forEach(function(v){v.pause()})") {}
+    }
+
+    private val onWebtor get() = Uri.parse(curUrl).host.orEmpty().let { it == "webtor.io" || it.endsWith(".webtor.io") }
+
+    /** Magnet terdeteksi: buka webtor.io, isi kolomnya, lalu kirim (sama dengan menekan Enter). */
     private fun playTorrent(t: TorrentLink) {
         val now = System.currentTimeMillis()
         if (now - torrentAt < 1500) return
         torrentAt = now
+        closeSplash()
+        showWebtor(false)
+        WebtorSync.stop()
         browser.setMuted(true)
-        browser.holdMedia()
+        webtorView().setMuted(true)
+        val mine = ++webtorTry
+        coverWebtor(t, mine)
         if (t.fromStremio) browser.goBack()   // halaman Stremio kembali ke daftar stream
-        startActivity(Intent(this, PlayerActivity::class.java)
-            .putExtra("art", true)
-            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
-            .putExtra("magnet", t.magnet)
-            .putExtra("fileIdx", t.fileIdx)
-            .putExtra("release", t.name)
-            .putExtra("imdb", t.imdb)
-            .putExtra("type", t.type)
-            .putExtra("season", t.season)
-            .putExtra("episode", t.episode))
-        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+        window.decorView.postDelayed({
+            if (mine != webtorTry) return@postDelayed
+            webtorView().loadTyped("https://webtor.io/")
+            sendToWebtor(t, mine, 60)
+        }, if (t.fromStremio) 500L else 0L)
+    }
+
+    /** Coba tiap 0,5 detik sampai form webtor siap (halaman dan skripnya selesai dimuat). */
+    private fun sendToWebtor(t: TorrentLink, mine: Int, left: Int) {
+        val magnet = t.magnet
+        if (mine != webtorTry || isDestroyed) return
+        if (left == 0) {
+            reveal()
+            (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("magnet", magnet))
+            Toast.makeText(this, "Webtor belum siap. Magnet sudah disalin, tempel manual.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val js = """(function(m){
+            if (location.hostname !== 'webtor.io' || location.pathname !== '/' || document.readyState !== 'complete') return 'tunggu';
+            var i = document.querySelector('input[type=text][name=resource]');
+            if (!i || !i.form) return 'tunggu';
+            if (!window.__yrAt) { window.__yrAt = Date.now(); return 'tunggu'; }
+            if (Date.now() - window.__yrAt < 400) return 'tunggu';
+            i.value = m;
+            i.dispatchEvent(new Event('input', {bubbles: true}));
+            i.form.requestSubmit();
+            return 'ok';
+        })(${org.json.JSONObject.quote(magnet)})"""
+        web?.eval(js) { r ->
+            if (r?.trim('"') != "ok") window.decorView.postDelayed({ sendToWebtor(t, mine, left - 1) }, 500)
+            else pickOnWebtor(t, mine, 240)
+        }
+    }
+
+    /** Di halaman hasil webtor: pilih file yang sama dengan di Stremio, lalu tekan Stream. */
+    private fun pickOnWebtor(t: TorrentLink, mine: Int, left: Int) {
+        if (mine != webtorTry || isDestroyed) return
+        if (left == 0) {
+            reveal()
+            Toast.makeText(this, "File tidak terpilih otomatis, pilih manual.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val hash = t.magnet.substringAfter("btih:").substringBefore('&').lowercase()
+        val args = org.json.JSONObject().put("hash", hash).put("name", t.name.trim())
+            .put("season", t.season).put("episode", t.episode)
+        web?.eval(WebtorPick.script(args.toString())) { r ->
+            if (r?.trim('"') != "ok") window.decorView.postDelayed({ pickOnWebtor(t, mine, left - 1) }, 500)
+        }
+    }
+
+    /** Tutup Webtor dengan layar loading, tunggu link stream, lalu putar di player Yuhu Red. */
+    private fun coverWebtor(t: TorrentLink, mine: Int) {
+        val started = System.currentTimeMillis()
+        val art = "https://images.metahub.space"
+        Art.load(t.name,
+            if (t.imdb.isEmpty()) "" else "$art/logo/medium/${t.imdb}/img",
+            if (t.imdb.isEmpty()) "" else "$art/background/medium/${t.imdb}/img")
+        Art.begin(this, torrent = true)
+        val s = LoadingSplash(this)
+        splash = s
+        addContentView(s, FrameLayout.LayoutParams(-1, -1))
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        fullscreen(true)
+        browser.setMuted(true)
+        waiting = uiScope.launch {
+            var seen = 0L
+            while (mine == webtorTry) {
+                kotlinx.coroutines.delay(500)
+                val w = web ?: break
+                refreshFound(w)
+                val now = System.currentTimeMillis()
+                val fresh = w.foundSince(started).filter { it.stream == "hls" }
+                if (fresh.isNotEmpty() && seen == 0L) seen = now
+                // utamakan playlist master; kalau 6 detik tidak ada, pakai playlist pertama yang muncul
+                val item = fresh.lastOrNull { it.url in masterUrls }
+                    ?: if (seen > 0L && now - seen > 6_000) fresh.firstOrNull() else null
+                if (item != null) {
+                    val meta = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { TorrentLink.meta(t.type, t.imdb) }
+                    play(item, t, meta, w)
+                    break
+                }
+                if (splash != null) {
+                    if (now - started > 45_000) reveal()
+                    else w.eval(CHALLENGE) { r -> if (mine == webtorTry && r?.trim('"') == "cf") reveal() }
+                }
+                if (now - started > 300_000) break
+            }
+        }
+    }
+
+    /** Buka layar loading tanpa berhenti menunggu link, supaya verifikasi bisa diketuk manual. */
+    private fun reveal() {
+        val s = splash ?: return
+        (s.parent as? android.view.ViewGroup)?.removeView(s)
+        splash = null
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        fullscreen()
+        showWebtor(true)
     }
 
     private fun closeSplash() {
@@ -182,7 +332,10 @@ class MainActivity : Activity() {
         if (hasFocus) fullscreen(splash != null)
     }
 
-    override fun onResume() { super.onResume(); browser.setActive(true); browser.holdMedia() }
+    override fun onResume() {
+        super.onResume(); browser.setActive(true); browser.holdMedia()
+        if (WebtorSync.active) { WebtorSync.stop(); pauseWebtor() }   // selesai menonton
+    }
 
     override fun onStop() {
         if (splash != null && waiting?.isActive != true) closeSplash()
@@ -195,10 +348,12 @@ class MainActivity : Activity() {
         window.decorView.post { browser.setNetLog(true) }
         browser.orientation = LinearLayout.VERTICAL
         fullscreen()
-        browser.onMagnetLink = { u -> TorrentLink.parse(u)?.let { playTorrent(it) } }
+        browser.onMagnetLink = { u -> if (!onWebtor) TorrentLink.parse(u)?.let { playTorrent(it) } }
         browser.onPlayTap = { t, l, b, tap, u, th ->
             val torrent = if (tap) TorrentLink.parse(u) else null
-            if (torrent != null) playTorrent(torrent)
+            if (u == "yr-share:") window.decorView.postDelayed({ shareToMaglev() }, 400)
+            else if (onWebtor) Unit   // di webtor, player web dibiarkan jalan sendiri
+            else if (torrent != null) playTorrent(torrent)
             else if (tap && (u.startsWith("magnet:") || "#/player/" in u)) Unit   // trailer dan link biasa: biarkan web
             else if (tap) awaitLink(t, l, b, u, th)
             else if (prefs.getBoolean("autoplay", false)) {
@@ -238,7 +393,9 @@ class MainActivity : Activity() {
         }
         menu = AssistantMenu(this, prefs, address,
             { browser.loadTyped(home) }, { bookmarkMenu() }, { showFound() }, { openDownloads() }, { settings() }, { play() })
-        setContentView(FrameLayout(this).apply {
+        root = FrameLayout(this)
+        column.setBackgroundColor(Color.BLACK)
+        setContentView(root.apply {
             addView(column, FrameLayout.LayoutParams(-1, -1))
             addView(menu, FrameLayout.LayoutParams(-1, -1))
             // layar penuh: keyboard tetap tidak menutupi isi
@@ -314,8 +471,8 @@ class MainActivity : Activity() {
     }
 
     // ---- File terdeteksi + unduhan HLS ----
-    private fun refreshFound() {
-        val hlsItems = browser.foundItems().filter { it.stream == "hls" }.takeLast(12)   // yang terbaru
+    private fun refreshFound(view: MaglevBrowserView = browser) {
+        val hlsItems = view.foundItems().filter { it.stream == "hls" }.takeLast(12)   // yang terbaru
         menu.setMaster(hlsItems.any { it.url in masterUrls })
         for (item in hlsItems) {
             if (!probed.add(item.url)) continue
@@ -323,7 +480,7 @@ class MainActivity : Activity() {
                 try {
                     if (hls.probe(item.url, headerCandidates(item)).variants.isNotEmpty()) {
                         masterUrls.add(item.url)
-                        menu.setMaster(browser.foundItems().any { it.url in masterUrls })
+                        menu.setMaster(view.foundItems().any { it.url in masterUrls })
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -338,9 +495,9 @@ class MainActivity : Activity() {
     }
 
     /** Putar master yang paling baru ditemukan. */
-    private fun play(chosen: FoundItem? = null) {
-        val item = chosen ?: browser.foundItems().lastOrNull { it.url in masterUrls } ?: return
-        val subs = (browser.foundItems() + browser.hiddenItems())
+    private fun play(chosen: FoundItem? = null, torrent: TorrentLink? = null, meta: Pair<String, Int?>? = null, source: MaglevBrowserView = browser) {
+        val item = chosen ?: source.foundItems().lastOrNull { it.url in masterUrls } ?: return
+        val subs = (source.foundItems() + source.hiddenItems())
             .filter { it.ext?.lowercase() in setOf("vtt", "srt") }.map { it.url }
         uiScope.launch {
             try {
@@ -350,15 +507,33 @@ class MainActivity : Activity() {
                 val g = guessSubtitle(item.pageTitle.ifBlank { curTitle }, item.pageUrl.ifBlank { curUrl })
                 browser.setMuted(true)
                 browser.holdMedia()
-                browser.setActive(false)   // suara player web dimatikan
+                if (torrent == null) {
+                    browser.setActive(false)   // suara player web dimatikan
+                    WebtorSync.stop()
+                } else {
+                    // Webtor tetap jalan normal (bisu) di belakang dan mengikuti posisi player kita
+                    showWebtor(false)
+                    source.setMuted(true)
+                    WebtorSync.start { js -> source.eval(js) {} }
+                }
+                // durasi film penuh ada di elemen video Webtor; playlist sesi hanya berisi bagian yang sudah diproses
+                var durationMs = 0L
+                if (SessionSeek.isSession(item.url)) {
+                    val answer = kotlinx.coroutines.CompletableDeferred<String?>()
+                    source.eval("(function(){var v=document.querySelector('video[data-duration]');return v?v.getAttribute('data-duration'):''})()") { answer.complete(it) }
+                    val text = kotlinx.coroutines.withTimeoutOrNull(2000) { answer.await() }
+                    durationMs = text?.trim('"')?.toDoubleOrNull()?.let { (it * 1000).toLong() } ?: 0L
+                }
                 startActivity(Intent(this@MainActivity, PlayerActivity::class.java)
+                    .putExtra("durationMs", durationMs)
                     .putExtra("art", chosen != null)
                     .addFlags(if (chosen != null) Intent.FLAG_ACTIVITY_NO_ANIMATION else 0)
                     .putExtra("url", item.url)
-                    .putExtra("title", g.title)
-                    .putExtra("season", g.season ?: -1)
-                    .putExtra("episode", g.episode ?: -1)
-                    .putExtra("year", g.year ?: -1)
+                    .putExtra("webtor", torrent != null)
+                    .putExtra("title", meta?.first ?: g.title)
+                    .putExtra("season", torrent?.season?.takeIf { it >= 0 } ?: g.season ?: -1)
+                    .putExtra("episode", torrent?.episode?.takeIf { it >= 0 } ?: g.episode ?: -1)
+                    .putExtra("year", meta?.second ?: g.year ?: -1)
                     .putExtra("headers", HashMap(headers))
                     .putStringArrayListExtra("subs", ArrayList(subs.distinct())))
                 if (chosen != null) @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -823,16 +998,28 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         uiScope.cancel()
+        WebtorSync.stop()
+        web?.destroyBrowser()
         browser.destroyBrowser()
         super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (splash != null) closeSplash() else if (menu.isOpen) menu.close() else if (!canBack || !browser.goBack()) super.onBackPressed()
+        if (splash != null || webShown) { webtorTry++; closeSplash(); showWebtor(false); pauseWebtor() } else if (menu.isOpen) menu.close() else if (!canBack || !browser.goBack()) super.onBackPressed()
     }
 
     private companion object {
+        /** 'cf' kalau Cloudflare menampilkan verifikasi yang perlu diketuk. */
+        const val CHALLENGE = """(function(){
+            if (/just a moment/i.test(document.title)) return 'cf';
+            var e = document.querySelectorAll('[id^="cf-chl-widget"], iframe[src*="challenges.cloudflare.com"]');
+            for (var i = 0; i < e.length; i++) {
+                var box = e[i].tagName === 'IFRAME' ? e[i] : e[i].parentElement;
+                if (box && box.offsetHeight > 40 && box.offsetWidth > 100) return 'cf';
+            }
+            return '';
+        })()"""
         const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
