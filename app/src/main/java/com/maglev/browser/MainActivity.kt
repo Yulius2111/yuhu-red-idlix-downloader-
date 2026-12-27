@@ -780,7 +780,11 @@ class MainActivity : Activity() {
     private fun bookmarkMenu() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)) }
         val scroll = ScrollView(this).apply { addView(col) }
-        val dialog = AlertDialog.Builder(this).setView(scroll).create()
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        val dialog = AlertDialog.Builder(this).setView(panel).create()
+        // daftar bookmark bisa digulir; tiga poster tetap menempel di bawah
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
+        panel.addView(PosterRow(this, prefs, { home }, { toUrl(it) }) { browser.loadTyped(it); dialog.dismiss() }.view(), -1, -2)
         fun rebuild() {
             col.removeAllViews()
             col.addView(TextView(this).apply {
