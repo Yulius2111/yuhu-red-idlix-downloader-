@@ -22,6 +22,8 @@ object VideoBlock {
     /** True when the address alone says video: the path, or a query value that is itself a video file or address. */
     fun urlIsVideo(url: String): Boolean {
         val noFragment = url.substringBefore('#')
+        // Halaman webtor.io memakai ?file=...mkv untuk memilih episode: itu halaman, bukan file video.
+        if (noFragment.startsWith("https://webtor.io/")) return false
         val path = pathOf(noFragment)
         if (extensionOf(path) in extensions) return true
         val query = noFragment.substringAfter('?', "")

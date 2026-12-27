@@ -109,6 +109,7 @@ object PlayTap {
     private const val HOLD = """
 (function(){
   if (window.__maglevHold) return;
+  if (location.hostname === 'webtor.io') return;   // Stream ditekan otomatis, video boleh langsung jalan
   var ok = false;
   var box = 'video,.shaka-video-container,[data-shaka-player-container],.shaka-controls-container,.jwplayer,.video-js,.plyr';
   function inPlayer(t){

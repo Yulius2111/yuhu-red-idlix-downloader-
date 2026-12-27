@@ -162,12 +162,13 @@ class MainActivity : Activity() {
         window.decorView.postDelayed({
             if (mine != webtorTry) return@postDelayed
             browser.loadTyped("https://webtor.io/")
-            sendToWebtor(t.magnet, mine, 60)
+            sendToWebtor(t, mine, 60)
         }, if (t.fromStremio) 500L else 0L)
     }
 
     /** Coba tiap 0,5 detik sampai form webtor siap (halaman dan skripnya selesai dimuat). */
-    private fun sendToWebtor(magnet: String, mine: Int, left: Int) {
+    private fun sendToWebtor(t: TorrentLink, mine: Int, left: Int) {
+        val magnet = t.magnet
         if (mine != webtorTry || isDestroyed) return
         if (left == 0) {
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
@@ -187,7 +188,23 @@ class MainActivity : Activity() {
             return 'ok';
         })(${org.json.JSONObject.quote(magnet)})"""
         browser.eval(js) { r ->
-            if (r?.trim('"') != "ok") window.decorView.postDelayed({ sendToWebtor(magnet, mine, left - 1) }, 500)
+            if (r?.trim('"') != "ok") window.decorView.postDelayed({ sendToWebtor(t, mine, left - 1) }, 500)
+            else if (t.fromStremio) pickOnWebtor(t, mine, 120)
+        }
+    }
+
+    /** Di halaman hasil webtor: pilih file yang sama dengan di Stremio, lalu tekan Stream. */
+    private fun pickOnWebtor(t: TorrentLink, mine: Int, left: Int) {
+        if (mine != webtorTry || isDestroyed) return
+        if (left == 0) {
+            Toast.makeText(this, "Episode tidak ditemukan otomatis, pilih manual.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val hash = t.magnet.substringAfter("btih:").substringBefore('&').lowercase()
+        val args = org.json.JSONObject().put("hash", hash).put("name", t.name.trim())
+            .put("season", t.season).put("episode", t.episode)
+        browser.eval(WebtorPick.script(args.toString())) { r ->
+            if (r?.trim('"') != "ok") window.decorView.postDelayed({ pickOnWebtor(t, mine, left - 1) }, 1000)
         }
     }
 
