@@ -159,6 +159,12 @@ class PlayerActivity : Activity() {
         view.hideController()
 
         url = intent.getStringExtra("url") ?: return finish()
+        if (intent.getBooleanExtra("webtor", false)) scope.launch {
+            while (isActive) {
+                delay(5_000)
+                player?.let { WebtorSync.follow(it.currentPosition / 1000, it.playWhenReady) }
+            }
+        }
         title = intent.getStringExtra("title").orEmpty()
         season = intent.getIntExtra("season", -1).takeIf { it >= 0 }
         episode = intent.getIntExtra("episode", -1).takeIf { it >= 0 }
