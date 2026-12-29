@@ -45,6 +45,8 @@ class Inspector(
     private var handler: ScriptHandler? = null
     private var handlerWeb: WebView? = null
 
+    var extra: (Int, LinearLayout) -> Unit = { _, _ -> }
+
     var enabled: Boolean
         get() = prefs.getBoolean("kwScan", false)
         set(v) {
@@ -127,12 +129,11 @@ class Inspector(
         if (panel != null) return closePanel()
         val bar = LinearLayout(act)
         fun btn(label: String, click: () -> Unit) = bar.addView(Button(act).apply {
-            text = label; setOnClickListener { click() }
+            text = label; textSize = 11f; isAllCaps = false; minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
+            setOnClickListener { click() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        btn("Element") { tab = 0; render() }
-        btn("Blokir") { tab = 1; render() }
-        btn("List") { tab = 2; render() }
-        btn("Refresh") { sync(); web?.reload() }
+        listOf("Elemen", "Blokir", "List", "Filter", "Lain").forEachIndexed { i, label -> btn(label) { tab = i; render() } }
+        btn("⟳") { sync(); web?.reload() }
         btn("✕") { closePanel() }
         panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF1B1B1F.toInt())
@@ -156,6 +157,7 @@ class Inspector(
     private fun render() {
         if (panel == null) return
         content.removeAllViews()
+        if (tab >= 3) return extra(tab, content)
         if (tab == 2) {
             val on = FilterStore.enabledIds(act).toMutableSet()
             FilterCatalog.builtIn.forEach { list ->

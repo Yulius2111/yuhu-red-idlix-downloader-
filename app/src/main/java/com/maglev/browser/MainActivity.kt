@@ -1,7 +1,6 @@
 package com.maglev.browser
 
 import com.maglev.engine.lists.ListsUpdater
-import com.maglev.engine.browser.filters.FilterCatalog
 import com.maglev.engine.browser.filters.FilterStore
 import android.Manifest
 import android.app.Activity
@@ -310,7 +309,7 @@ class MainActivity : Activity() {
     /** Sembunyikan status bar dan navigasi, termasuk area kamera. [force] untuk layar loading. */
     @Suppress("DEPRECATION")
     private fun fullscreen(force: Boolean = false) {
-        val on = force || prefs.getBoolean("full", true)
+        val on = true   // layar penuh selalu aktif
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = when {
                 !on -> android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
@@ -410,6 +409,7 @@ class MainActivity : Activity() {
         })
 
         inspector = Inspector(this, prefs, browser, column)
+        inspector.extra = { t, box -> devTab(t, box) }
         menu.onDrag = { x, y -> inspector.hover(x, y) }
         menu.onDrop = { inspector.drop() }
         menu.onWebDev = { inspector.togglePanel() }
@@ -899,24 +899,9 @@ class MainActivity : Activity() {
                 setOnClickListener { click() }
             }, -1, -2)
 
-        val block = section("Pemblokiran")
-        for ((key, label) in listOf("ads" to "Blokir iklan")) {
-            toggle(block, label, prefs.getBoolean(key, true)) { prefs.edit().putBoolean(key, it).apply() }
-        }
-        val lists = section("Filter list")
-        toggle(lists, "Update otomatis harian di Wi-Fi", prefs.getBoolean("filterAuto", true)) { prefs.edit().putBoolean("filterAuto", it).apply() }
-        lists.addView(TextView(this).apply {
-            text = FilterCatalog.builtIn.filter { it.bundled || it.id == "abpindo" }.joinToString("\n") { "• " + it.id }
-            textSize = 12f; setTextColor(Color.LTGRAY)
-        })
-        action(lists, "Update sekarang") {
-            Toast.makeText(this, "Memperbarui filter…", Toast.LENGTH_SHORT).show()
-            ListsUpdater.run(this) { ok -> runOnUiThread { Toast.makeText(this, if (ok) "Filter diperbarui" else "Update gagal", Toast.LENGTH_SHORT).show() } }
-        }
         toggle(section("Eksperimen"), "Scanner HTML", inspector.enabled) { inspector.enabled = it; menu.setScanner(it) }
 
-        toggle(section("Tampilan"), "Layar penuh", prefs.getBoolean("full", true)) { prefs.edit().putBoolean("full", it).apply(); fullscreen() }
-        toggle(section("Pemutar"), "Autoplay", prefs.getBoolean("autoplay", false)) { prefs.edit().putBoolean("autoplay", it).apply() }
+        toggle(section("Pemutar"), "Idlix loading", prefs.getBoolean("autoplay", false)) { prefs.edit().putBoolean("autoplay", it).apply() }
 
         val page = section("Halaman Home (kosong = bawaan)")
         val input = EditText(this).apply { setText(home); setSingleLine(); textSize = 14f; setTextColor(Color.WHITE) }
@@ -924,10 +909,6 @@ class MainActivity : Activity() {
         action(page, "Pakai halaman ini") { input.setText(curUrl) }
 
         action(section("Bookmark"), "Tambah bookmark manual") { addBookmarkManual() }
-
-        val other = section("Lainnya")
-        action(other, "Folder simpan") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4712) }
-        action(other, "Izin latar belakang") { allowBackground() }
 
         AlertDialog.Builder(this).setTitle("Setelan").setView(ScrollView(this).apply { addView(col) })
             .setPositiveButton("Terapkan") { _, _ ->
@@ -940,6 +921,33 @@ class MainActivity : Activity() {
     }
 
     @android.annotation.SuppressLint("BatteryLife")
+    /** Isi tab 4 (Filter) dan 5 (Lain) di panel dev. */
+    private fun devTab(tab: Int, box: LinearLayout) {
+        fun toggle(label: String, key: String, def: Boolean, after: () -> Unit) =
+            box.addView(android.widget.Switch(this).apply {
+                text = label; textSize = 14f; setTextColor(Color.WHITE); isChecked = prefs.getBoolean(key, def)
+                minHeight = dp(48); setPadding(dp(8), 0, dp(8), 0)
+                setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(key, v).apply(); after() }
+            }, -1, -2)
+        fun action(label: String, click: () -> Unit) =
+            box.addView(TextView(this).apply {
+                text = "$label  ›"; textSize = 14f; setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL; minHeight = dp(48); setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener { click() }
+            }, -1, -2)
+        if (tab == 3) {
+            toggle("Blokir iklan", "ads", true) { apply(); browser.reload() }
+            toggle("Update filter otomatis harian di Wi-Fi", "filterAuto", true) {}
+            action("Update sekarang") {
+                Toast.makeText(this, "Memperbarui filter…", Toast.LENGTH_SHORT).show()
+                ListsUpdater.run(this) { ok -> runOnUiThread { Toast.makeText(this, if (ok) "Filter diperbarui" else "Update gagal", Toast.LENGTH_SHORT).show() } }
+            }
+        } else {
+            action("Folder simpan") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4712) }
+            action("Izin latar belakang") { allowBackground() }
+        }
+    }
+
     private fun allowBackground() {
         runCatching {
             val pm = getSystemService(android.os.PowerManager::class.java)
