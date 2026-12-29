@@ -907,18 +907,18 @@ class MainActivity : Activity() {
                 setOnClickListener { click() }
             }, -1, -2)
 
-        toggle(section("Eksperimen"), "Scanner HTML", inspector.enabled) { inspector.enabled = it; menu.setScanner(it) }
-
-        toggle(section("Pemutar"), "Idlix loading", prefs.getBoolean("autoplay", false)) { prefs.edit().putBoolean("autoplay", it).apply() }
-
         val page = section("Halaman Home (kosong = bawaan)")
         val input = EditText(this).apply { setText(home); setSingleLine(); textSize = 14f; setTextColor(Color.WHITE) }
         page.addView(input, -1, -2)
         action(page, "Pakai halaman ini") { input.setText(curUrl) }
 
+        toggle(section("Pemutar"), "Idlix loading", prefs.getBoolean("autoplay", false)) { prefs.edit().putBoolean("autoplay", it).apply() }
+
         action(section("Bookmark"), "Tambah bookmark manual") { addBookmarkManual() }
 
         action(section("Unduhan"), "Folder unduhan") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4712) }
+
+        toggle(section("Eksperimen"), "Scanner HTML", inspector.enabled) { inspector.enabled = it; menu.setScanner(it) }
 
         AlertDialog.Builder(this).setTitle("Setelan").setView(ScrollView(this).apply { addView(col) })
             .setPositiveButton("Terapkan") { _, _ ->

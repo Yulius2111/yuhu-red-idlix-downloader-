@@ -65,10 +65,11 @@ class Inspector(
     /** Pasang aturan ke halaman sekarang dan ke setiap halaman sesudah refresh. */
     fun sync() {
         val w = web ?: return
-        val js = AGENT + ";window.__kw.set(" + (if (enabled) rules.toString() else "[]") + ");"
+        // Aturan blokir berlaku terus, tidak tergantung mode dev. Sakelar on = semua web, off = web asalnya saja.
+        val js = AGENT + ";window.__kw.set(" + rules + ");"
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             if (handlerWeb === w) handler?.remove()
-            handler = if (enabled) WebViewCompat.addDocumentStartJavaScript(w, js, setOf("*")) else null
+            handler = if (rules.length() > 0) WebViewCompat.addDocumentStartJavaScript(w, js, setOf("*")) else null
             handlerWeb = w
         }
         w.evaluateJavascript(js, null)
@@ -116,7 +117,7 @@ class Inspector(
     private fun add(o: JSONObject) {
         for (i in 0 until rules.length()) rules.getJSONObject(i).let {
             if (it.optString("host") == o.optString("host") && it.optString("html") == o.optString("html")) {
-                it.put("off", true); save(); return
+                it.put("off", true); it.remove("local"); save(); return
             }
         }
         rules.put(o.put("off", true))
@@ -230,16 +231,29 @@ class Inspector(
         val input = EditText(act).apply { hint = "contoh: fkfj.com"; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         content.addView(input)
         content.addView(Button(act).apply { text = "＋ Tambah"; setOnClickListener { UserBlock.add(input.text.toString()); render() } })
-        fun row(label: String, delete: () -> Unit) {
+        // Tiap entri punya sakelar on/off (default on) dan tombol Hapus
+        fun row(label: String, on: Boolean, toggle: (Boolean) -> Unit, delete: () -> Unit) {
             val r = LinearLayout(act)
-            r.addView(code(label), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(Switch(act).apply {
+                text = label; setTextColor(0xFFDDDDDD.toInt()); textSize = 11f; typeface = Typeface.MONOSPACE
+                setPadding(dp(8), dp(8), dp(8), dp(8)); isChecked = on
+                setOnCheckedChangeListener { _, v -> toggle(v) }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             r.addView(Button(act).apply { text = "Hapus"; setOnClickListener { delete(); render() } })
             content.addView(r)
         }
-        UserBlock.entries.sorted().forEach { e -> row(e) { UserBlock.remove(e) } }
+        UserBlock.all.sorted().forEach { e ->
+            row("Alamat diblokir:\n$e", e in UserBlock.entries, { UserBlock.setOn(e, it) }) { UserBlock.remove(e) }
+        }
         for (i in rules.length() - 1 downTo 0) {
             val o = rules.getJSONObject(i)
-            if (o.optBoolean("off")) row(o.optString("host") + "  " + o.optString("html").take(120)) { rules.remove(i); save(); web?.reload() }
+            if (!o.optBoolean("off")) continue
+            val what = if (!o.optBoolean("script")) "Elemen: " + o.optString("html").take(120)
+                else o.optString("src").let { if (it.isNotEmpty()) "Script: $it" else "Script inline: " + o.optString("text").trim().take(120) }
+            val where = if (o.optBoolean("local")) "Hanya di ${o.optString("host")}" else "Semua web (diambil dari ${o.optString("host")})"
+            row("$where\n$what", !o.optBoolean("local"), { on ->
+                o.put("local", !on); save(); web?.reload(); render()
+            }) { rules.remove(i); save(); web?.reload() }
         }
     }
 
@@ -255,7 +269,10 @@ function path(e){var p=[];while(e&&e.nodeType===1&&e!==document.documentElement)
 function info(e){var sc=e.tagName==='SCRIPT';return{host:location.host,sel:path(e),script:sc,
  src:sc?(e.getAttribute('src')||''):'',text:sc?e.textContent.slice(0,20000):'',
  html:e.outerHTML.slice(0,20000),parent:e.parentElement?e.parentElement.outerHTML.slice(0,40000):''};}
-function blocked(s){return off.some(function(r){return r.script&&(r.src?s.getAttribute('src')===r.src:s.textContent.slice(0,20000)===r.text);});}
+function blocked(s){return off.some(function(r){if(!r.script)return false;
+ if(!r.src)return !s.getAttribute('src')&&s.textContent.slice(0,20000)===r.text;
+ var u='';try{u=new URL(r.src,'https://'+r.host+'/').href;}catch(e){}
+ return s.src===u||(r.host===location.host&&s.getAttribute('src')===r.src);});}
 function kill(n){if(n.tagName==='SCRIPT'&&blocked(n)){n.type='javascript/blocked';n.remove();}}
 function paint(){
  if(!style){style=document.createElement('style');}
@@ -265,7 +282,7 @@ new MutationObserver(function(m){m.forEach(function(x){x.addedNodes.forEach(kill
  if(off.length&&style&&!style.isConnected)paint();}).observe(document,{childList:true,subtree:true});
 function clear(){if(box){box.remove();box=null;}}
 window.__kw={
- set:function(a){rules=a;off=rules.filter(function(r){return r.off&&r.host===location.host;});
+ set:function(a){rules=a;off=rules.filter(function(r){return r.off&&(!r.local||r.host===location.host);});
   document.querySelectorAll('script').forEach(kill);paint();},
  at:function(x,y){clear();var v=window.visualViewport;if(v){x+=v.offsetLeft;y+=v.offsetTop;}
   var e=document.elementFromPoint(x,y);if(!e)return null;var r=e.getBoundingClientRect();

@@ -7,6 +7,19 @@ Nama host dan ID video di log diganti placeholder (`<host-playlist>`, `<host-seg
 
 **Aturan:** setiap update dikirim sebagai satu ZIP kumulatif (semua perubahan lama dan baru), siap menimpa repo, berikut `.github/workflows/build.yml`. Nomor di nama ZIP = `versionName`. `applicationId` dan keystore tidak diubah.
 
+### 12.17
+- Sakelar aturan script/elemen: on = semua web, off = hanya web asalnya. Hapus untuk membuka blokir.
+
+### 12.16
+- Script yang diblokir berlaku di semua web selama sakelarnya on (elemen tetap per web).
+
+### 12.15
+- Setelan: Halaman Home paling atas, Scanner HTML paling bawah.
+
+### 12.14
+- Aturan blokir tetap berlaku walau mode dev dimatikan.
+- Tab Blokir: sakelar on/off per entri (default on), dengan alamat web dan script/elemen yang diblokir.
+
 ### 12.13
 - Perbaikan: video lokal tidak lagi dibaca sebagai HLS (ERROR_CODE_PARSING_MANIFEST_MALFORMED).
 - Dekoder FFmpeg audio dan video lewat NextLib.
