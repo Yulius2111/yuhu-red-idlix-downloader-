@@ -910,6 +910,8 @@ class MainActivity : Activity() {
 
         action(section("Bookmark"), "Tambah bookmark manual") { addBookmarkManual() }
 
+        action(section("Unduhan"), "Folder unduhan") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4712) }
+
         AlertDialog.Builder(this).setTitle("Setelan").setView(ScrollView(this).apply { addView(col) })
             .setPositiveButton("Terapkan") { _, _ ->
                 val t = input.text.toString().trim()
@@ -943,7 +945,6 @@ class MainActivity : Activity() {
                 ListsUpdater.run(this) { ok -> runOnUiThread { Toast.makeText(this, if (ok) "Filter diperbarui" else "Update gagal", Toast.LENGTH_SHORT).show() } }
             }
         } else {
-            action("Folder simpan") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4712) }
             action("Izin latar belakang") { allowBackground() }
         }
     }
@@ -1007,7 +1008,7 @@ class MainActivity : Activity() {
             if (resultCode == RESULT_OK && tree != null) {
                 contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 prefs.edit().putString("tree", tree.toString()).apply()
-                Toast.makeText(this, "Folder simpan diganti", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Folder unduhan diganti", Toast.LENGTH_SHORT).show()
             }
             return
         }
