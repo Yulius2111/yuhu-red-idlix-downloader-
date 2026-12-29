@@ -5,4 +5,5 @@
 -keep class expo.** { *; }
 # Decoder FFmpeg dimuat ExoPlayer lewat refleksi
 -keep class androidx.media3.decoder.** { *; }
+-keep class io.github.anilbeesetti.nextlib.** { *; }
 -keepattributes SourceFile,LineNumberTable,*Annotation*

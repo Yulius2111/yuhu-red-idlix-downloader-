@@ -7,6 +7,10 @@ Nama host dan ID video di log diganti placeholder (`<host-playlist>`, `<host-seg
 
 **Aturan:** setiap update dikirim sebagai satu ZIP kumulatif (semua perubahan lama dan baru), siap menimpa repo, berikut `.github/workflows/build.yml`. Nomor di nama ZIP = `versionName`. `applicationId` dan keystore tidak diubah.
 
+### 12.13
+- Perbaikan: video lokal tidak lagi dibaca sebagai HLS (ERROR_CODE_PARSING_MANIFEST_MALFORMED).
+- Dekoder FFmpeg audio dan video lewat NextLib.
+
 ### 12.12
 - Tombol Offline di menu (sebelah Settings): pustaka video lokal salinan tab Offline Stremio v4.
 

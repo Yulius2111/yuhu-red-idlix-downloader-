@@ -23,6 +23,7 @@ import com.maglev.hls.Variant
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.DefaultDataSource
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -219,7 +220,7 @@ class PlayerActivity : Activity() {
                 runCatching { SessionSeek.offset(hls.client, url, headers) }.getOrNull()
             } ?: 0L
             subFile?.let { setSubtitle(it) }   // kalau subtitle datang lebih dulu dari offset
-            variants = hls.preparePlayback(url, headers)
+            variants = if (url.startsWith("file:")) emptyList() else hls.preparePlayback(url, headers)
             // default 720p; kalau tidak ada 1080p; selain itu yang terdekat ke 720p
             val ada = heights()
             quality = listOf(720, 1080).firstOrNull { it in ada } ?: ada.minByOrNull { kotlin.math.abs(it - 720) } ?: 0
@@ -231,9 +232,9 @@ class PlayerActivity : Activity() {
     }
 
     private fun attach(sources: DefaultMediaSourceFactory) {
-            val p = ExoPlayer.Builder(this, DefaultRenderersFactory(this)
-                    // audio pakai FFmpeg dulu; decoder bawaan HP dicoba lagi kalau yang utama gagal
-                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            val p = ExoPlayer.Builder(this, NextRenderersFactory(this)
+                    // decoder HP dulu (hemat baterai); FFmpeg (NextLib) untuk format yang tidak didukung HP
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                     .setEnableDecoderFallback(true))
                 // cadangan 2 menit supaya pergantian token tidak terasa
                 .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 120_000, 1500, 3000).build())
@@ -299,7 +300,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildItem(): MediaItem = MediaItem.Builder().setUri(url)
-        .setMimeType(MimeTypes.APPLICATION_M3U8)
+        // file lokal (MKV, MP4, dll.) dideteksi otomatis; hanya alamat online yang dipaksa HLS
+        .setMimeType(if (url.startsWith("file:")) null else MimeTypes.APPLICATION_M3U8)
         .setSubtitleConfigurations(listOfNotNull(chosen) + if (offsetMs == 0L) pageSubs else emptyList()).build()
 
     /** Cari subtitle English di Stremio, pasang otomatis, dan kasih tahu lewat toast. */
