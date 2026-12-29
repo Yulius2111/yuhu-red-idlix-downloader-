@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -17,7 +19,7 @@
             <data android:mimeType="text/plain" />
         </intent>
     </queries>
-    <application android:label="Yuhuu Idlix" android:icon="@drawable/cherry" android:usesCleartextTraffic="true"
+    <application android:label="Yuhuu Idlix" android:icon="@drawable/cherry" android:usesCleartextTraffic="true" android:requestLegacyExternalStorage="true"
         android:theme="@style/Kw">
         <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape"
             android:theme="@style/Kw.Player"
@@ -35,6 +37,8 @@
                 <data android:scheme="magnet" />
             </intent-filter>
         </activity>
+        <activity android:name=".OfflineActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
         <service android:name="com.maglev.hls.HlsDownloadService" android:exported="false"
             android:foregroundServiceType="dataSync" />
     </application>

@@ -413,6 +413,14 @@ class MainActivity : Activity() {
         menu.onDrag = { x, y -> inspector.hover(x, y) }
         menu.onDrop = { inspector.drop() }
         menu.onWebDev = { inspector.togglePanel() }
+        menu.onOffline = {
+            // bila sedang di Stremio web, add-on yang terpasang di sana ikut dibawa
+            browser.eval("location.hostname.endsWith('strem.io')?JSON.parse(localStorage.getItem('profile')||'null'):null") { p ->
+                val i = Intent(this, OfflineActivity::class.java)
+                if (p != null && p != "null" && p.length < 400_000) i.putExtra("profile", p)
+                startActivity(i)
+            }
+        }
         menu.post { menu.setScanner(inspector.enabled); inspector.sync() }
         hls = HlsDownloadManager.get(this)
         val app = applicationContext

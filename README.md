@@ -7,6 +7,9 @@ Nama host dan ID video di log diganti placeholder (`<host-playlist>`, `<host-seg
 
 **Aturan:** setiap update dikirim sebagai satu ZIP kumulatif (semua perubahan lama dan baru), siap menimpa repo, berikut `.github/workflows/build.yml`. Nomor di nama ZIP = `versionName`. `applicationId` dan keystore tidak diubah.
 
+### 12.12
+- Tombol Offline di menu (sebelah Settings): pustaka video lokal salinan tab Offline Stremio v4.
+
 ### 12.11
 - Tab Filter digabung ke tab Lain di panel dev.
 

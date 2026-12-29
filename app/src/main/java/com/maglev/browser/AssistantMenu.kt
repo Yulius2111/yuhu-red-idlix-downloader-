@@ -32,6 +32,8 @@ class AssistantMenu(
     private val downItem = Item(c, 3, "Download", download)
     private val settingsItem = Item(c, 4, "Settings", settings)
     private val playItem = Item(c, 5, "playerku", play).apply { active = true; visibility = View.GONE }
+    var onOffline: (() -> Unit)? = null
+    private val offItem = Item(c, 7, "Offline") { onOffline?.invoke() }
     private var lastW = 0
     /** Scanner HTML: posisi tombol saat digeser (koordinat layar) dan saat dilepas. */
     var onDrag: ((Float, Float) -> Unit)? = null
@@ -65,7 +67,8 @@ class AssistantMenu(
             leftMargin = dp(x - 42); topMargin = dp(y - 30)
         })
         put(homeItem, 62, 134); put(Item(c, 1, "Bookmark", bookmark), 150, 108); put(scanItem, 238, 134)
-        put(downItem, 102, 224); put(settingsItem, 198, 224); put(playItem, 244, 224)
+        put(downItem, 56, 224); put(settingsItem, 150, 224); put(offItem, 244, 224); put(playItem, 244, 224)
+        bottomRow(false)
         put(devItem, 150, 310); devItem.visibility = View.GONE
         addView(panel, LayoutParams(dp(300), dp(290)))
         addView(knob, LayoutParams(size, size))
@@ -82,13 +85,12 @@ class AssistantMenu(
         bottomRow(found)
     }
 
-    /** Baris bawah: Download, Settings, playerku (rapi di tengah, dua atau tiga tombol). */
-    private fun bottomRow(three: Boolean) {
-        val xs = if (three) listOf(56, 150, 244) else listOf(102, 198)
-        listOf(downItem, settingsItem).forEachIndexed { i, v ->
-            (v.layoutParams as LayoutParams).leftMargin = dp(xs[i] - 42); v.requestLayout()
+    /** Baris bawah: Download, Settings, Offline, lalu playerku bila ada. */
+    private fun bottomRow(four: Boolean) {
+        val xs = if (four) listOf(45, 115, 185, 255) else listOf(56, 150, 244)
+        listOf(downItem, settingsItem, offItem, playItem).zip(xs).forEach { (v, x) ->
+            (v.layoutParams as LayoutParams).leftMargin = dp(x - 42); v.requestLayout()
         }
-        (playItem.layoutParams as LayoutParams).leftMargin = dp(244 - 42); playItem.requestLayout()
     }
     fun setDownloads(n: Int) {
         downItem.label = if (n > 0) "Download $n" else "Download"; downItem.active = n > 0; downItem.invalidate()
@@ -229,6 +231,7 @@ class AssistantMenu(
                 3 -> { line(13, 12, 5, 12, 5, 37, 35, 37, 35, 12, 27, 12); line(20, 2, 20, 27); line(12, 20, 20, 28, 28, 20) }
                 5 -> { s.addCircle(20f, 20f, 18f, Path.Direction.CW); line(15, 11, 29, 20, 15, 29); s.close() }
                 6 -> { line(12, 10, 3, 20, 12, 30); line(28, 10, 37, 20, 28, 30); line(23, 7, 17, 33) }
+                7 -> { line(4, 8, 16, 8, 20, 13, 36, 13, 36, 34, 4, 34); s.close(); line(4, 17, 36, 17) }
                 else -> {
                     s.addCircle(20f, 20f, 13f, Path.Direction.CW); s.addCircle(20f, 20f, 4f, Path.Direction.CW)
                     for (i in 0 until 10) {

@@ -293,6 +293,7 @@ class PlayerActivity : Activity() {
                 }
             })
             p.setMediaItem(buildItem())
+            intent.getLongExtra("startMs", 0L).takeIf { it > 0 }?.let { p.seekTo(it) }
             p.prepare()
             p.play()
     }
@@ -443,7 +444,14 @@ class PlayerActivity : Activity() {
         @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
-    override fun onStop() { player?.pause(); super.onStop() }
+    override fun onStop() {
+        player?.let { p ->
+            p.pause()
+            if (intent.getBooleanExtra("offline", false) && p.duration > 0)
+                getSharedPreferences("offline_play", MODE_PRIVATE).edit().putLong("pos", p.currentPosition).putLong("dur", p.duration).apply()
+        }
+        super.onStop()
+    }
 
     override fun onDestroy() {
         scope.cancel()
