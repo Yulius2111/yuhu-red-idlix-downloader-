@@ -1,5 +1,8 @@
 package com.maglev.browser
 
+import com.maglev.engine.lists.ListsUpdater
+import com.maglev.engine.browser.filters.FilterCatalog
+import com.maglev.engine.browser.filters.FilterStore
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -158,7 +161,6 @@ class MainActivity : Activity() {
         v.orientation = LinearLayout.VERTICAL
         v.setTabId("webtor")
         v.setAdBlock(prefs.getBoolean("ads", true))
-        v.setBlockVideo(prefs.getBoolean("mp4", true))
         v.setPopupPolicy("block")
         v.setBlockThirdPartyCookies(true)
         v.setHttpsFirst(true)
@@ -344,6 +346,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        com.maglev.engine.browser.UserBlock.init(this)
+        ListsUpdater.dailyCheck(this)
         browser = MaglevBrowserView(this, AppContext(this))
         window.decorView.post { browser.setNetLog(true) }
         browser.orientation = LinearLayout.VERTICAL
@@ -448,7 +452,6 @@ class MainActivity : Activity() {
 
     private fun apply() {
         browser.setAdBlock(prefs.getBoolean("ads", true))
-        browser.setBlockVideo(prefs.getBoolean("mp4", true))
         browser.setPopupPolicy("block")
         browser.setBlockThirdPartyCookies(true)
         browser.setHttpsFirst(true)
@@ -897,8 +900,18 @@ class MainActivity : Activity() {
             }, -1, -2)
 
         val block = section("Pemblokiran")
-        for ((key, label) in listOf("ads" to "Blokir iklan", "mp4" to "Blokir video MP4")) {
+        for ((key, label) in listOf("ads" to "Blokir iklan")) {
             toggle(block, label, prefs.getBoolean(key, true)) { prefs.edit().putBoolean(key, it).apply() }
+        }
+        val lists = section("Filter list")
+        toggle(lists, "Update otomatis harian di Wi-Fi", prefs.getBoolean("filterAuto", true)) { prefs.edit().putBoolean("filterAuto", it).apply() }
+        lists.addView(TextView(this).apply {
+            text = FilterCatalog.builtIn.filter { it.bundled || it.id == "abpindo" }.joinToString("\n") { "• " + it.id }
+            textSize = 12f; setTextColor(Color.LTGRAY)
+        })
+        action(lists, "Update sekarang") {
+            Toast.makeText(this, "Memperbarui filter…", Toast.LENGTH_SHORT).show()
+            ListsUpdater.run(this) { ok -> runOnUiThread { Toast.makeText(this, if (ok) "Filter diperbarui" else "Update gagal", Toast.LENGTH_SHORT).show() } }
         }
         toggle(section("Eksperimen"), "Scanner HTML", inspector.enabled) { inspector.enabled = it; menu.setScanner(it) }
 

@@ -17,6 +17,9 @@ import android.widget.*
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.maglev.engine.browser.UserBlock
+import com.maglev.engine.browser.filters.FilterCatalog
+import com.maglev.engine.browser.filters.FilterStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,6 +34,7 @@ class Inspector(
     private fun dp(v: Int) = (v * d).toInt()
     private var rules = JSONArray(prefs.getString("kwRules", "[]"))
     private var hovered: JSONObject? = null
+    private var picked: JSONObject? = null
     private var overWeb = false
     private var last = 0L
     private var seq = 0
@@ -70,6 +74,7 @@ class Inspector(
 
     fun hover(rawX: Float, rawY: Float) {
         if (!enabled) return
+        picked = null
         val w = web ?: return
         val now = SystemClock.uptimeMillis()
         if (now - last < 80) return
@@ -95,9 +100,10 @@ class Inspector(
         val h = hovered ?: return
         if (!overWeb) return
         overWeb = false
+        picked = h
         copy(h.getString("html"))
-        add(h)
-        render()
+        tab = 0
+        if (panel == null) togglePanel() else render()
     }
 
     private fun copy(s: String) {
@@ -107,10 +113,11 @@ class Inspector(
 
     private fun add(o: JSONObject) {
         for (i in 0 until rules.length()) rules.getJSONObject(i).let {
-            if (it.optString("host") == o.optString("host") && it.optString("html") == o.optString("html")) return
+            if (it.optString("host") == o.optString("host") && it.optString("html") == o.optString("html")) {
+                it.put("off", true); save(); return
+            }
         }
-        o.remove("parent")
-        rules.put(o.put("off", false))
+        rules.put(o.put("off", true))
         save()
     }
 
@@ -122,8 +129,9 @@ class Inspector(
         fun btn(label: String, click: () -> Unit) = bar.addView(Button(act).apply {
             text = label; setOnClickListener { click() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        btn("HTML") { tab = 0; render() }
-        btn("Hapus") { tab = 1; render() }
+        btn("Element") { tab = 0; render() }
+        btn("Blokir") { tab = 1; render() }
+        btn("List") { tab = 2; render() }
         btn("Refresh") { sync(); web?.reload() }
         btn("✕") { closePanel() }
         panel = LinearLayout(act).apply {
@@ -148,8 +156,23 @@ class Inspector(
     private fun render() {
         if (panel == null) return
         content.removeAllViews()
+        if (tab == 2) {
+            val on = FilterStore.enabledIds(act).toMutableSet()
+            FilterCatalog.builtIn.forEach { list ->
+                content.addView(Switch(act).apply {
+                    text = list.id; setTextColor(Color.WHITE); textSize = 14f
+                    minHeight = dp(48); setPadding(dp(8), 0, dp(8), 0)
+                    isChecked = list.id in on
+                    setOnCheckedChangeListener { _, v ->
+                        if (v) on.add(list.id) else on.remove(list.id)
+                        FilterStore.configure(act, on, emptyMap())
+                    }
+                })
+            }
+            return
+        }
         if (tab == 0) {
-            val h = hovered ?: return content.addView(code("Geser tombol assistant ke elemen di web."))
+            val h = picked ?: hovered ?: return content.addView(code("Geser tombol assistant ke elemen di web."))
             val html = h.getString("html")
             val around = h.optString("parent")
             val start = around.indexOf(html)
@@ -159,37 +182,34 @@ class Inspector(
             s.setSpan(BackgroundColorSpan(0xFF1565C0.toInt()), from, from + html.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             val t = code(s)
             content.addView(code(h.optString("sel")).apply { setTextColor(Color.CYAN) })
+            picked?.let { p ->
+                content.addView(Button(act).apply { text = "Salin kode"; setOnClickListener { copy(html) } })
+                content.addView(Button(act).apply {
+                    text = "⛔ Blokir elemen ini"
+                    setOnClickListener {
+                        add(JSONObject(p.toString()).also { it.remove("parent") })
+                        Toast.makeText(act, "Elemen diblokir", Toast.LENGTH_SHORT).show()
+                        picked = null
+                    }
+                })
+            }
             content.addView(t)
             t.post { t.layout?.let { scroll.scrollTo(0, t.top + it.getLineTop(it.getLineForOffset(from))) } }
             return
         }
-        content.addView(Button(act).apply {
-            text = "＋ Semua script halaman ini"
-            setOnClickListener {
-                web?.evaluateJavascript("$AGENT;window.__kw.scripts()") { r ->
-                    val a = JSONArray(r)
-                    for (i in 0 until a.length()) add(a.getJSONObject(i))
-                    render()
-                }
-            }
-        })
+        val input = EditText(act).apply { hint = "contoh: fkfj.com"; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        content.addView(input)
+        content.addView(Button(act).apply { text = "＋ Tambah"; setOnClickListener { UserBlock.add(input.text.toString()); render() } })
+        fun row(label: String, delete: () -> Unit) {
+            val r = LinearLayout(act)
+            r.addView(code(label), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(Button(act).apply { text = "Hapus"; setOnClickListener { delete(); render() } })
+            content.addView(r)
+        }
+        UserBlock.entries.sorted().forEach { e -> row(e) { UserBlock.remove(e) } }
         for (i in rules.length() - 1 downTo 0) {
             val o = rules.getJSONObject(i)
-            val row = LinearLayout(act)
-            row.addView(Switch(act).apply {
-                text = if (o.optBoolean("off")) "Diblokir " else "Aktif "
-                setTextColor(Color.WHITE)
-                isChecked = !o.optBoolean("off")
-                setOnCheckedChangeListener { _, on -> o.put("off", !on); save(); render() }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(Button(act).apply {
-                text = "▶ Aksi"
-                setOnClickListener { web?.evaluateJavascript("$AGENT;window.__kw.run($o)", null) }
-            })
-            row.addView(Button(act).apply { text = "Salin"; setOnClickListener { copy(o.optString("html")) } })
-            row.addView(Button(act).apply { text = "Buang"; setOnClickListener { rules.remove(i); save(); render() } })
-            content.addView(row)
-            content.addView(code(o.optString("host") + "\n" + o.optString("html").take(300)))
+            if (o.optBoolean("off")) row(o.optString("host") + "  " + o.optString("html").take(120)) { rules.remove(i); save(); web?.reload() }
         }
     }
 

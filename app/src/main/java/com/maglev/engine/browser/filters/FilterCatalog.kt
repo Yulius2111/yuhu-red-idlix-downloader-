@@ -49,6 +49,7 @@ object FilterCatalog {
         // Maglev's own rules (sign-in pop-ups, "open in app" banners). Untrusted like every list outside [trustedIds]: plain network and cosmetic rules.
         // Only the APK carries it, so its rules are the ones reviewed and released with the app; it changes with app updates.
         FilterList("maglev-fixes", "https://github.com/Kaos599/Maglev/blob/main/modules/maglev-engine/filters/maglev-fixes.txt", "standard", true, null, 5, refresh = false),
+        FilterList("abpindo", "https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt", "standard", false, GitHubSource("ABPindo/indonesianadblockrules", "master", "subscriptions/abpindo.txt"), 500),
         FilterList("stevenblack", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "hosts", false, GitHubSource("StevenBlack/hosts", "master", "hosts"), 20_000),
     )
 

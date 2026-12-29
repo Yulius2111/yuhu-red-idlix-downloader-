@@ -464,14 +464,6 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         if (!destroyed) applyGpcScript(webView)
     }
 
-    /**
-     * "Block videos". On (the default) every request for a video FILE (.mp4, .mkv, .webm ...) is refused before it
-     * loads, and so is a video download. Streams (HLS, DASH, whatever they are named) are not touched and keep
-     * playing. Off lets everything through. The switch is shared by every tab ([videoBlockOn]).
-     */
-    fun setBlockVideo(value: Boolean) {
-        videoBlockOn = value
-    }
 
     /**
      * Registers (or removes) the document-start script that sets navigator.globalPrivacyControl. It runs in the page's
@@ -1467,11 +1459,6 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
 
     /** Adds a found file to the page's list, except a video while "Block videos" is on. True when it is new to the list. */
     private fun addFound(item: FoundItem): Boolean {
-        // Streams (m3u8) are never held back: "Block videos" only refuses plain video FILES.
-        if (item.stream == null && videoBlockOn && (VideoBlock.mimeIsVideo(item.mime) || VideoBlock.urlIsVideo(item.url))) {
-            hiddenTracker.add(item.copy(source = "hidden-videoblock"))
-            return false
-        }
         return tracker.add(item)
     }
 
@@ -1723,14 +1710,6 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             return
         }
         val norm = FoundClassifier.normalize(url) ?: return
-        // "Block videos": a video download is dropped here. It never reaches the app and never joins the Files list.
-        if (videoBlockOn && (VideoBlock.mimeIsVideo(mime) || VideoBlock.urlIsVideo(norm))) {
-            if (loading) {
-                loading = false
-                emitPage()
-            }
-            return
-        }
         val cleanMime = mime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
         val name = URLUtil.guessFileName(norm, disposition, mime)
         val size = if (length > 0) length else null
@@ -1793,6 +1772,7 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         if (scheme == "about") return if (uri.toString() == "about:blank") null else "scheme"
         if (scheme != "http" && scheme != "https") return "scheme"
         if (isTyped(uri)) return null
+        if (UserBlock.matches(uri.toString())) return "popup"
         val host = uri.host
         if (!asked && blockingOn(host) && FilterStore.check(uri.toString(), uri.toString(), "document", "GET") == 1) return "popup"
         if (LocalHost.isLanHost(host)) return "local"
@@ -2142,8 +2122,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             val url = uri.toString()
             if (request.isForMainFrame) {
                 mainRequestUrl = url
-                // A video opened as a page (a typed or tapped .mp4 address) is refused too, with a short note.
-                if (videoBlockOn && VideoBlock.urlIsVideo(url)) return videoBlockedPage()
+                // Daftar blokir buatan pengguna berlaku juga untuk halaman yang diketik.
+                if (UserBlock.matches(url)) return userBlockedPage()
                 if (blockingOn(host)) {
                     // A page waits (at most one budget, silently) for an engine built from the lists on now, so it never
                     // loads unblocked. If even the APK's lists can't build, it shows "Blocking couldn't start".
@@ -2584,13 +2564,13 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
         }
     }
 
-    /** What a refused video page shows: one plain line, and nothing cached. */
-    private fun videoBlockedPage() = WebResourceResponse(
+    /** What a user-blocked page shows: one plain line, and nothing cached. */
+    private fun userBlockedPage() = WebResourceResponse(
         "text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"),
         ByteArrayInputStream(
             ("<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">" +
-                "<meta name=\"color-scheme\" content=\"light dark\"><title>Video diblokir</title>" +
-                "<body style=\"font-family:sans-serif;text-align:center;margin-top:30vh;opacity:.7\">Video diblokir.<br>Video blocked.</body>")
+                "<meta name=\"color-scheme\" content=\"light dark\"><title>Diblokir</title>" +
+                "<body style=\"font-family:sans-serif;text-align:center;margin-top:30vh;opacity:.7\">Diblokir oleh daftar blokir Anda.</body>")
                 .toByteArray(Charsets.UTF_8),
         ),
     )
@@ -2714,7 +2694,6 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
          * "Block videos" for every tab and every service worker. On unless the user turns it off: a video file request
          * is refused ([blockedAnswer]), a video download is dropped ([onDownload]) and no video file joins the Files list.
          */
-        @Volatile var videoBlockOn = true
 
         /** The pull request build's app id (plugins/withPrBuild.js). The released app is com.maglev and never matches. */
         private const val PR_PACKAGE = "com.maglev.pr"
@@ -2860,9 +2839,8 @@ class MaglevBrowserView(context: Context, appContext: AppContext) : ExpoView(con
             frame: String? = null,
         ): WebResourceResponse? {
             if (host == null) return null
-            // Videos: refused first, whatever the ad-block setting or the site's switch, and counted as blocked.
-            if (videoBlockOn && VideoBlock.urlIsVideo(url)) {
-                logBlocked("video", listOf("media"), url, source, null)
+            if (UserBlock.matches(url)) {
+                logBlocked("user", listOf("other"), url, source, null)
                 return failedLoad(headers)
             }
             // The miner list is its own check, whatever the ad-block setting or the site's switch.

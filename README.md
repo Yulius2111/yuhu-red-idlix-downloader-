@@ -3,6 +3,24 @@
 Dokumen ini mencatat masalah, penyebab terbukti, solusi permanen, dan semua log yang dipakai sebagai bukti.
 Nama host dan ID video di log diganti placeholder (`<host-playlist>`, `<host-segmen>`, `<id>`); token tidak pernah dicatat.
 
+## Catatan update kumulatif
+
+**Aturan:** setiap update dikirim sebagai satu ZIP kumulatif (semua perubahan lama dan baru), siap menimpa repo, berikut `.github/workflows/build.yml`. Nomor di nama ZIP = `versionName`. `applicationId` dan keystore tidak diubah.
+
+### 12.6
+- Panel Inspector: tab List untuk menyalakan/mematikan tiap filter list.
+
+### 12.5
+- Panel Inspector: tab Element (pilih, salin kode, blokir) dan tab Blokir (tambah/hapus domain dan elemen).
+- Filter list ABPindo ditambahkan; update otomatis harian di Wi-Fi (diperiksa saat aplikasi dibuka).
+- Fitur blokir video MP4 dihapus.
+
+### 12.4
+- R8 (`minifyEnabled`) dan `shrinkResources` aktif, aturan di `app/proguard-rules.pro`.
+- Build cache dan build paralel Gradle aktif, memori Gradle 3 GB.
+- Repo dirapikan: folder `src/` lama di root dihapus (tidak ikut dibuild; kode aktif ada di `app/src/`).
+- Versi 12.3 dan sebelumnya sudah termasuk di ZIP ini.
+
 ## Ringkasan
 
 | | |

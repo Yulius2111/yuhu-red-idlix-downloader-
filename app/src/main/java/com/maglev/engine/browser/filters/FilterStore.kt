@@ -113,7 +113,7 @@ object FilterStore {
     /** Moves each time an engine goes live, so what was worked out from the old one (the cosmetic cache) is dropped. */
     @Volatile var engineSerial = 0L
         private set
-    private var enabled: Set<String> = FilterCatalog.bundledIds
+    private var enabled: Set<String> = FilterCatalog.bundledIds + "abpindo"
     private var custom: Map<String, String> = emptyMap()
     /** The switched-on lists of uBlock Origin's catalog: id to (address, format). Sent by JS and saved with the switches. */
     private var catalog: Map<String, Pair<String, String>> = emptyMap()
@@ -151,6 +151,14 @@ object FilterStore {
     // region Start (the model's Start and Load)
 
     /** Loads or compiles the first engine in the background, once per process. Safe from any thread. */
+    /** List yang dinyalakan menurut preferensi (langsung berubah begitu sakelar digeser). */
+    fun enabledIds(context: Context): Set<String> {
+        val s = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("enabled", null)
+            ?: return FilterCatalog.bundledIds + "abpindo"
+        val a = JSONArray(s)
+        return (0 until a.length()).map { a.getString(it) }.toSet()
+    }
+
     fun warm(context: Context) {
         synchronized(lock) {
             if (started) return
