@@ -160,17 +160,45 @@ class Inspector(
         if (tab >= 3) return extra(tab, content)
         if (tab == 2) {
             val on = FilterStore.enabledIds(act).toMutableSet()
-            FilterCatalog.builtIn.forEach { list ->
-                content.addView(Switch(act).apply {
-                    text = list.id; setTextColor(Color.WHITE); textSize = 14f
-                    minHeight = dp(48); setPadding(dp(8), 0, dp(8), 0)
+            var syncing = false
+            val switches = FilterCatalog.builtIn.associate { list ->
+                list.id to Switch(act).apply {
+                    text = list.id; setTextColor(Color.WHITE); textSize = 13f
+                    minHeight = dp(52); setPadding(dp(8), 0, dp(8), 0)
                     isChecked = list.id in on
                     setOnCheckedChangeListener { _, v ->
+                        if (syncing) return@setOnCheckedChangeListener
                         if (v) on.add(list.id) else on.remove(list.id)
                         FilterStore.configure(act, on, emptyMap())
                     }
-                })
+                    content.addView(this)
+                }
             }
+            val first = switches.values.first()
+            fun refresh() {
+                if (panel == null || tab != 2 || first.parent !== content) return
+                // Unduhan gagal mematikan list lagi: tampilkan keadaan sebenarnya beserta alasannya.
+                on.clear(); on.addAll(FilterStore.enabledIds(act))
+                syncing = true
+                (FilterStore.status()["lists"] as? List<*>)?.forEach { row ->
+                    val m = row as? Map<*, *> ?: return@forEach
+                    val id = m["id"] as? String ?: return@forEach
+                    val sw = switches[id] ?: return@forEach
+                    val info = when {
+                        m["downloading"] == true -> "mengunduh…"
+                        m["failed"] == "refused" -> "file ditolak"
+                        m["failed"] == "waiting" -> "menunggu jaringan"
+                        m["failed"] != null -> "gagal diunduh"
+                        m["onPhone"] == true -> "${(m["rules"] as? Double)?.toInt() ?: 0} aturan"
+                        else -> "belum diunduh"
+                    }
+                    sw.text = "$id\n$info"
+                    sw.isChecked = id in on
+                }
+                syncing = false
+                content.postDelayed({ refresh() }, 1500)
+            }
+            refresh()
             return
         }
         if (tab == 0) {

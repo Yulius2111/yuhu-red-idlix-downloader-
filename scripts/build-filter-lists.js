@@ -33,6 +33,7 @@ const OUT = process.argv.slice(2).find((a) => !a.startsWith('--')) || path.join(
 
 /** Same ids, addresses and GitHub copies as the Kotlin catalog (browser/filters/FilterCatalog.kt). */
 const LISTS = [
+  { id: 'abpindo', url: 'https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt', gh: ['ABPindo/indonesianadblockrules', 'master', 'subscriptions/abpindo.txt'], min: 500 },
   { id: 'easylist', url: 'https://easylist.to/easylist/easylist.txt', gh: ['easylist/easylist', 'gh-pages', 'easylist.txt'], min: 30000 },
   { id: 'easyprivacy', url: 'https://easylist.to/easylist/easyprivacy.txt', gh: ['easylist/easylist', 'gh-pages', 'easyprivacy.txt'], min: 20000 },
   { id: 'ubo-filters', url: 'https://ublockorigin.github.io/uAssets/filters/filters.txt', gh: ['uBlockOrigin/uAssets', 'master', 'filters/filters.txt'], min: 10000 },
