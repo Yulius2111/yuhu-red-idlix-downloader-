@@ -132,7 +132,7 @@ class Inspector(
             text = label; textSize = 11f; isAllCaps = false; minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { click() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        listOf("Elemen", "Blokir", "List", "Filter", "Lain").forEachIndexed { i, label -> btn(label) { tab = i; render() } }
+        listOf("Elemen", "Blokir", "List", "Lain").forEachIndexed { i, label -> btn(label) { tab = i; render() } }
         btn("⟳") { sync(); web?.reload() }
         btn("✕") { closePanel() }
         panel = LinearLayout(act).apply {

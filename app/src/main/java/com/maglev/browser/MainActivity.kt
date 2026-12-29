@@ -923,7 +923,7 @@ class MainActivity : Activity() {
     }
 
     @android.annotation.SuppressLint("BatteryLife")
-    /** Isi tab 4 (Filter) dan 5 (Lain) di panel dev. */
+    /** Isi tab Lain di panel dev. */
     private fun devTab(tab: Int, box: LinearLayout) {
         fun toggle(label: String, key: String, def: Boolean, after: () -> Unit) =
             box.addView(android.widget.Switch(this).apply {
@@ -944,7 +944,6 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Memperbarui filter…", Toast.LENGTH_SHORT).show()
                 ListsUpdater.run(this) { ok -> runOnUiThread { Toast.makeText(this, if (ok) "Filter diperbarui" else "Update gagal", Toast.LENGTH_SHORT).show() } }
             }
-        } else {
             action("Izin latar belakang") { allowBackground() }
         }
     }
